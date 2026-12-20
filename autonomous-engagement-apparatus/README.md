@@ -1,18 +1,32 @@
 # Autonomous Engagement Apparatus — Staging
 
-A Cloudflare Worker dashboard for a media-distribution bullet-train style test harness.
+Cloudflare Worker dashboard and durable async campaign/job staging pipeline.
 
-## Features
-- Text-to-variant transformations (mixed, headline, CTA, short-form)
-- Batch count controls
-- Dispatch throttle toggle and delay setting
-- Benchmark toggle with repeat-pass output counts
-- Browser-side elapsed-time, average-job, and jobs-per-second measurements
-- `GET /api/health` status and `POST /api/measure` benchmark request contract
+## Live
+- Dashboard: https://autonomous-engagement-apparatus-staging.54mrbxnz72.workers.dev/
+- Health: https://autonomous-engagement-apparatus-staging.54mrbxnz72.workers.dev/api/health
+- Campaign tracking: GET `/api/campaign/{campaignId}`
 
-## Limits
-This staging build measures local variation and dispatch pacing. It is not wired to social platforms, publishing APIs, persistent campaign storage, or payments. Generated variants are in-memory/browser output. Before production distribution: add authenticated campaign storage, platform adapters, queue-backed delivery, analytics ingestion, a verifier gate, and opt-out/rate-limit policies.
+## Pipeline controls
+- Local browser-only text variation and benchmark pacing
+- Persisted campaign rows and individual job rows in D1
+- Batch insert into D1 in chunks (up to 100 statements per batch)
+- Asynchronous job dispatch through Cloudflare Queues
+- Queue consumer records `queued → processing → processed_staging`, attempts, and per-job errors
+- Staging-only: no social account connection, no external publishing, no payments
 
-## Deploy
-Worker name: `autonomous-engagement-apparatus-staging`
-Cloudflare Workers `workers.dev` staging endpoint, no custom route or production domain.
+## Submit a persistent staging batch
+Dashboard button: **Queue persistent batch**. The Worker accepts POST `/api/run`:
+
+```json
+{ "count": 25, "source": "your campaign master text", "strategy": "mixed" }
+```
+
+Allowed strategies: `mixed`, `headline`, `cta`, `short`. Maximum 250 jobs per request.
+
+Response includes `campaignId` and queued count. Use `GET /api/campaign/{campaignId}` to inspect the durable campaign and job rows.
+
+## Current truth / next gate
+This proves persistent campaign/job storage and asynchronous queue execution—not video production. Queue jobs currently finish as `processed_staging` with a note that FFmpeg/R2 mutation is not attached. No MP4 variants or SHA-256 media evidence are generated yet.
+
+Next acceptance milestone: attach R2 + FFmpeg Container, write playable output files, hash each output, and mark a job `verified` only after file existence, media validity, and unique hash checks pass.
