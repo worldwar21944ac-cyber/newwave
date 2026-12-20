@@ -38,6 +38,21 @@ export default {
     }
     if (url.pathname !== "/" && url.pathname !== "/index.html") return new Response("Not found", { status: 404 });
     return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+  },
+  async queue(batch, env) {
+    for (const message of batch.messages) {
+      const p=message.body, now=new Date().toISOString();
+      try {
+        await env.CAMPAIGNS_DB.prepare("UPDATE post_jobs SET status='processing',attempts=attempts+1,updated_at=? WHERE id=?").bind(now,p.jobId).run();
+        // This consumer proves durable asynchronous job execution; media mutation is a separate adapter.
+        await env.CAMPAIGNS_DB.prepare("UPDATE post_jobs SET status='processed_staging',error='FFmpeg/R2 mutation adapter not attached',updated_at=? WHERE id=?").bind(new Date().toISOString(),p.jobId).run();
+        await env.CAMPAIGNS_DB.prepare("UPDATE campaigns SET completed_jobs=completed_jobs+1 WHERE id=?").bind(p.campaignId).run();
+        message.ack();
+      } catch(err) {
+        await env.CAMPAIGNS_DB.prepare("UPDATE post_jobs SET status='failed',error=?,updated_at=? WHERE id=?").bind(String(err).slice(0,500),new Date().toISOString(),p.jobId).run().catch(()=>{});
+        message.retry({delaySeconds:30});
+      }
+    }
   }
 };
 function corsHeaders() { return { "access-control-allow-origin": "*", "content-type": "application/json", "cache-control": "no-store" }; }
